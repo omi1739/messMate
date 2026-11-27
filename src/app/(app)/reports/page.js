@@ -3,28 +3,35 @@ import {
   isMonthKey,
   monthLabelWithYear,
 } from "@/lib/date";
-import { getSettlement } from "@/lib/data/settlement";
-import { getMessProfile } from "@/lib/data/mess";
+import { getSettlement, listPaymentLogs } from "@/lib/data/settlement";
+import { getMessProfile, getTimezone } from "@/lib/data/mess";
 import { getCurrentUser } from "@/lib/dal";
 import { sortRowsForReport } from "@/lib/settlement";
-import { formatMoney, formatNumber, sumBy } from "@/lib/money";
+import { formatMoney, formatNumber, round2, sumBy } from "@/lib/money";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { buttonClass } from "@/components/ui/button-classes";
 import { cn } from "@/lib/utils";
 import { MonthNav } from "../month-nav";
-import { PaymentControls, PrintButton } from "./payment-controls";
+import {
+  MonthLockButton,
+  PaymentControls,
+  PrintButton,
+  ReportExportActions,
+} from "./payment-controls";
 import Link from "next/link";
 import { FileText } from "lucide-react";
 
 export const metadata = { title: "Monthly report" };
 
 export default async function ReportsPage({ searchParams }) {
-  const params = await searchParams;
-  const month = isMonthKey(params?.month) ? params.month : currentMonthKey();
+  const [params, timezone] = await Promise.all([searchParams, getTimezone()]);
+  const month = isMonthKey(params?.month) ? params.month : currentMonthKey(timezone);
 
-  const [settlement, mess, user] = await Promise.all([
+  const [settlement, paymentLogs, mess, user] = await Promise.all([
     getSettlement(month),
+    listPaymentLogs(month),
     getMessProfile(),
     getCurrentUser(),
   ]);
@@ -44,7 +51,8 @@ export default async function ReportsPage({ searchParams }) {
     utilities: sumBy(rows, (row) => row.utilities),
     other: sumBy(rows, (row) => row.otherShare),
     total: sumBy(rows, (row) => row.totalBill),
-    paid: sumBy(rows, (row) => row.paidTotal),
+    paid: sumBy(rows, (row) => round2(row.paidTotal + row.outOfPocket)),
+    netBalance: round2(sumBy(rows, (row) => row.balance)),
   };
 
   if (settlement.rows.length === 0) {
@@ -77,13 +85,25 @@ export default async function ReportsPage({ searchParams }) {
     <div className="space-y-5">
       <header className="no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Monthly report</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-semibold tracking-tight">Monthly report</h1>
+            {settlement.isLocked ? <Badge tone="warning">Finalized</Badge> : null}
+          </div>
           <p className="mt-0.5 text-[13.5px] text-muted-foreground">
             {monthLabelWithYear(month)} · {mess?.name}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <MonthNav month={month} basePath="/reports" />
+          <MonthLockButton month={month} isLocked={settlement.isLocked} />
+          <ReportExportActions
+            messName={mess?.name}
+            month={month}
+            monthTitle={monthLabelWithYear(month)}
+            totals={totals}
+            rows={rows}
+            currency={currency}
+          />
           <PrintButton />
         </div>
       </header>
@@ -168,7 +188,12 @@ export default async function ReportsPage({ searchParams }) {
                       {money(row.totalBill)}
                     </Td>
                     <Td numeric className="text-muted-foreground">
-                      {money(row.paidTotal)}
+                      {money(round2(row.paidTotal + row.outOfPocket))}
+                      {row.outOfPocket > 0 ? (
+                        <span className="block text-[10.5px] text-muted-foreground">
+                          incl. {money(row.outOfPocket)} credit
+                        </span>
+                      ) : null}
                     </Td>
                     <Td
                       numeric
@@ -193,8 +218,14 @@ export default async function ReportsPage({ searchParams }) {
                   <Td numeric>{money(columnTotals.other)}</Td>
                   <Td numeric>{money(columnTotals.total)}</Td>
                   <Td numeric>{money(columnTotals.paid)}</Td>
-                  <Td numeric className="text-danger">
-                    {money(totals.outstanding)}
+                  <Td
+                    numeric
+                    className={cn(
+                      columnTotals.netBalance > 0 && "text-danger",
+                      columnTotals.netBalance < 0 && "text-success",
+                    )}
+                  >
+                    {columnTotals.netBalance === 0 ? "—" : money(columnTotals.netBalance)}
                   </Td>
                 </tr>
               </tfoot>
@@ -211,6 +242,9 @@ export default async function ReportsPage({ searchParams }) {
           <div className="mt-5 flex flex-wrap gap-x-8 gap-y-3 border-t border-border pt-4 text-[13px]">
             <Figure label="Total billed" value={money(totals.grandTotal)} />
             <Figure label="Collected" value={money(totals.paidTotal)} tone="success" />
+            {totals.outOfPocketTotal > 0 ? (
+              <Figure label="Out-of-pocket credits" value={money(totals.outOfPocketTotal)} />
+            ) : null}
             <Figure label="Outstanding" value={money(totals.outstanding)} tone="danger" />
             {totals.change > 0 ? (
               <Figure label="To refund" value={money(totals.change)} tone="warning" />
@@ -224,11 +258,19 @@ export default async function ReportsPage({ searchParams }) {
         <CardHeader>
           <CardTitle>Collect payments</CardTitle>
           <CardDescription>
-            Mark someone as fully paid, or record a partial payment against a single cost head.
+            {settlement.isLocked
+              ? "This month is finalized and locked. Unlock it above to record or adjust payments."
+              : "Mark someone as fully paid, add an installment, or adjust payment totals."}
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <PaymentControls month={month} rows={rows} currency={currency} />
+          <PaymentControls
+            month={month}
+            rows={rows}
+            logs={paymentLogs}
+            currency={currency}
+            isLocked={settlement.isLocked}
+          />
         </CardContent>
       </Card>
 
@@ -236,15 +278,16 @@ export default async function ReportsPage({ searchParams }) {
         <StatCard label="Bazar" value={money(totals.bazarTotal)} hint="drives the meal rate" />
         <StatCard label="Expenses total" value={money(totals.expenseTotal)} hint="bazar plus other" />
         <StatCard
+          label="Fund cash balance"
+          value={money(totals.cashInHand)}
+          hint={`${money(totals.paidTotal)} collected − ${money(totals.fundExpenses)} fund spent`}
+          tone={totals.cashInHand >= 0 ? "success" : "warning"}
+        />
+        <StatCard
           label="Outstanding"
           value={money(totals.outstanding)}
           hint={`${rows.filter((r) => r.balance > 0).length} members owe`}
           tone={totals.outstanding > 0 ? "warning" : "success"}
-        />
-        <StatCard
-          label="Collected"
-          value={money(totals.paidTotal)}
-          hint={`${Math.min(100, Math.round((totals.paidTotal / Math.max(totals.grandTotal, 1)) * 100))}% of the bill`}
         />
       </section>
     </div>

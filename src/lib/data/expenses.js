@@ -1,8 +1,9 @@
 import { cache } from "react";
 import { db } from "@/lib/db";
 import { requireMessId } from "@/lib/dal";
+import { getTimezone } from "@/lib/data/mess";
 import { currentMonthKey, isMonthKey, monthDateRange } from "@/lib/date";
-import { sumBy } from "@/lib/money";
+import { round2, sumBy } from "@/lib/money";
 import { EXPENSE_CATEGORIES } from "@/lib/constants";
 
 /**
@@ -14,8 +15,8 @@ import { EXPENSE_CATEGORIES } from "@/lib/constants";
  * page therefore gets both counts and is expected to label them.
  */
 export const listExpenses = cache(async ({ month, category, query } = {}) => {
-  const messId = await requireMessId();
-  const monthKey = isMonthKey(month) ? month : currentMonthKey();
+  const [messId, timezone] = await Promise.all([requireMessId(), getTimezone()]);
+  const monthKey = isMonthKey(month) ? month : currentMonthKey(timezone);
   const range = monthDateRange(monthKey);
 
   // An unrecognised category would otherwise reach the database and return an
@@ -38,7 +39,7 @@ export const listExpenses = cache(async ({ month, category, query } = {}) => {
       : {}),
   };
 
-  const [expenses, allForTotals] = await Promise.all([
+  const [expenses, allForTotals, monthLock] = await Promise.all([
     db.expense.findMany({ where, orderBy: [{ date: "desc" }, { createdAt: "desc" }] }),
     db.expense.findMany({
       where: { messId, date: { gte: range.gte, lt: range.lt } },
@@ -47,11 +48,15 @@ export const listExpenses = cache(async ({ month, category, query } = {}) => {
       // between requests once the page sorts them by amount.
       orderBy: { category: "asc" },
     }),
+    db.monthLock.findUnique({
+      where: { messId_month: { messId, month: monthKey } },
+      select: { id: true },
+    }),
   ]);
 
   const byCategory = {};
   for (const expense of allForTotals) {
-    byCategory[expense.category] = (byCategory[expense.category] ?? 0) + expense.amount;
+    byCategory[expense.category] = round2((byCategory[expense.category] ?? 0) + expense.amount);
   }
 
   // Hoisted: this was being re-reduced twice per category inside the map below.
@@ -61,6 +66,7 @@ export const listExpenses = cache(async ({ month, category, query } = {}) => {
   return {
     month: monthKey,
     category: categoryFilter,
+    isLocked: Boolean(monthLock),
     expenses,
     summary: {
       /** Rows in the (possibly filtered) list on screen. */

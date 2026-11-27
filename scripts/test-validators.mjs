@@ -5,11 +5,13 @@ import {
   changePasswordSchema,
   mealEntrySchema,
   paymentSchema,
+  paymentInstallmentSchema,
   expenseSchema,
   memberSchema,
   billSchema,
   customBillSchema,
   messSettingsSchema,
+  isValidObjectId,
 } from "../src/lib/validators.js";
 
 let passed = 0;
@@ -145,6 +147,46 @@ test("bills accept zero and custom bills do not", () => {
 test("mess settings only accept a known currency", () => {
   assert.equal(messSettingsSchema.safeParse({ name: "Green Villa", currency: "BDT" }).success, true);
   assert.equal(messSettingsSchema.safeParse({ name: "Green Villa", currency: "XYZ" }).success, false);
+});
+
+test("photoUrl rejects non-http protocols and isValidObjectId requires 24 hex chars", () => {
+  const base = { name: "Bablu", phone: "+880 1700 000000", joiningDate: "2026-01-05" };
+  assert.equal(memberSchema.safeParse({ ...base, photoUrl: "https://example.com/a.jpg" }).success, true);
+  assert.equal(memberSchema.safeParse({ ...base, photoUrl: "javascript:alert(1)" }).success, false);
+  assert.equal(memberSchema.safeParse({ ...base, photoUrl: "data:text/html,hi" }).success, false);
+
+  assert.equal(isValidObjectId("507f1f77bcf86cd799439011"), true);
+  assert.equal(isValidObjectId("not-an-object-id"), false);
+  assert.equal(isValidObjectId(""), false);
+
+  assert.equal(
+    messSettingsSchema.safeParse({ name: "Green Villa", currency: "BDT", timezone: "Asia/Dhaka" })
+      .success,
+    true,
+  );
+  assert.equal(
+    messSettingsSchema.safeParse({ name: "Green Villa", currency: "BDT", timezone: "Mars/Phobos" })
+      .success,
+    false,
+  );
+  assert.equal(
+    paymentInstallmentSchema.safeParse({
+      month: "2026-09",
+      memberId: "m1",
+      rentPaid: 500,
+      method: "BKASH",
+    }).success,
+    true,
+  );
+  assert.equal(
+    paymentInstallmentSchema.safeParse({
+      month: "2026-09",
+      memberId: "m1",
+      rentPaid: 500,
+      method: "CRYPTO",
+    }).success,
+    false,
+  );
 });
 
 console.log(`\n${passed} passed, ${process.exitCode ? "some failed" : "all green"}`);

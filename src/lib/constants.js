@@ -46,6 +46,29 @@ export const NON_SHARED_EQUALLY = "BAZAR";
 
 export const CURRENCIES = ["BDT", "USD", "EUR", "GBP", "INR", "PKR", "AED"];
 
+export const DEFAULT_TIMEZONE = "Asia/Dhaka";
+
+export const TIMEZONES = [
+  { value: "Asia/Dhaka", label: "Asia/Dhaka (UTC+6)" },
+  { value: "Asia/Kolkata", label: "Asia/Kolkata (UTC+5:30)" },
+  { value: "Asia/Karachi", label: "Asia/Karachi (UTC+5)" },
+  { value: "Asia/Dubai", label: "Asia/Dubai (UTC+4)" },
+  { value: "Asia/Kuala_Lumpur", label: "Asia/Kuala Lumpur (UTC+8)" },
+  { value: "Europe/London", label: "Europe/London" },
+  { value: "America/New_York", label: "America/New York" },
+  { value: "UTC", label: "UTC" },
+];
+
+export const PAYMENT_METHODS = ["CASH", "BKASH", "NAGAD", "BANK", "OTHER"];
+
+export const PAYMENT_METHOD_LABELS = {
+  CASH: "Cash",
+  BKASH: "bKash",
+  NAGAD: "Nagad",
+  BANK: "Bank transfer",
+  OTHER: "Other",
+};
+
 export const UTILITY_FIELDS = [
   { key: "water", label: "Water" },
   { key: "electricity", label: "Electricity" },

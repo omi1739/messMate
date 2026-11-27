@@ -118,6 +118,16 @@ export function computeSettlement({
     payments.map((payment) => [payment.memberId, payment]),
   );
 
+  // Expenses paid out-of-pocket by a member credit their monthly balance.
+  const outOfPocketByMember = new Map();
+  for (const expense of expenses) {
+    if (!expense.paidByMemberId) continue;
+    outOfPocketByMember.set(
+      expense.paidByMemberId,
+      (outOfPocketByMember.get(expense.paidByMemberId) ?? 0) + (expense.amount ?? 0),
+    );
+  }
+
   const rows = members.map((member) => {
     const breakdown = breakdownOf(mealsByMember.get(member.id));
     const isActive = member.status === "ACTIVE";
@@ -136,6 +146,7 @@ export function computeSettlement({
       utilities: round2(payment?.utilityPaid ?? 0),
     };
     const paidTotal = round2(paid.rent + paid.meals + paid.utilities);
+    const outOfPocket = round2(outOfPocketByMember.get(member.id) ?? 0);
 
     return {
       member,
@@ -148,16 +159,20 @@ export function computeSettlement({
       totalBill,
       paid,
       paidTotal,
+      outOfPocket,
       // Positive => member owes the mess. Negative => the mess owes them.
-      balance: round2(totalBill - paidTotal),
+      balance: round2(totalBill - paidTotal - outOfPocket),
     };
   });
 
   // --- Totals + reconciliation -------------------------------------------
   const rowsTotalBill = sumBy(rows, (row) => row.totalBill);
   const rowsPaidTotal = sumBy(rows, (row) => row.paidTotal);
+  const outOfPocketTotal = sumBy(rows, (row) => row.outOfPocket);
 
   const expenseTotal = round2(bazarTotal + otherSharedTotal);
+  const fundExpenses = round2(expenseTotal - outOfPocketTotal);
+  const cashInHand = round2(rowsPaidTotal - fundExpenses);
   // The meal head is built from `bazarTotal`, not from `mealRate * totalMeals`.
   // The rate is rounded to 2dp for display, so re-multiplying it drifts away
   // from the money actually spent (bazar 100 over 3 meals bills 99.99). Using
@@ -194,6 +209,12 @@ export function computeSettlement({
       totalCollected: rowsPaidTotal,
       /** Alias kept explicit so the dashboard reads clearly. */
       paidTotal: rowsPaidTotal,
+      /** Expenses bought out-of-pocket by members rather than from mess cash. */
+      outOfPocketTotal,
+      /** Expenses paid out of the mess fund (total expenses minus out-of-pocket). */
+      fundExpenses,
+      /** Net cash position for the month: collected minus fund-paid expenses. */
+      cashInHand,
       /** Owed by members whose balance is positive. */
       outstanding: round2(sumBy(rows.filter((r) => r.balance > 0), (r) => r.balance)),
       /** Owed back to members who overpaid. */

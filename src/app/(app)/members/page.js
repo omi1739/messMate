@@ -1,5 +1,5 @@
 import { listMembers } from "@/lib/data/members";
-import { getCurrency } from "@/lib/data/mess";
+import { getCurrency, getTimezone } from "@/lib/data/mess";
 import { toDateInputValue, todayUtcMidnight } from "@/lib/date";
 import { formatMoney } from "@/lib/money";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -8,7 +8,11 @@ import { MembersManager } from "./members-manager";
 export const metadata = { title: "Members" };
 
 export default async function MembersPage() {
-  const [members, currency] = await Promise.all([listMembers(), getCurrency()]);
+  const [members, currency, timezone] = await Promise.all([
+    listMembers(),
+    getCurrency(),
+    getTimezone(),
+  ]);
 
   const active = members.filter((m) => m.status === "ACTIVE");
   const totalRent = active.reduce((sum, m) => sum + (m.rent ?? 0), 0);
@@ -36,7 +40,7 @@ export default async function MembersPage() {
           <MembersManager
             members={members}
             currency={currency}
-            defaultJoiningDate={toDateInputValue(todayUtcMidnight())}
+            defaultJoiningDate={toDateInputValue(todayUtcMidnight(timezone))}
           />
         </CardContent>
       </Card>

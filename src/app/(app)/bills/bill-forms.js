@@ -1,12 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Check, Plus, Save, Trash2 } from "lucide-react";
+import { Check, Copy, Plus, Save, Trash2 } from "lucide-react";
 import {
   saveBillAction,
   createCustomBillAction,
   updateCustomBillAction,
   deleteCustomBillAction,
+  copyPreviousBillsAction,
 } from "@/app/actions/bills";
 import { useActionForm, SubmitButton, ActionMessage } from "@/components/ui/form";
 import { Field, Input, Textarea } from "@/components/ui/input";
@@ -24,6 +25,28 @@ import {
 } from "@/components/ui/dialog";
 import { UTILITY_FIELDS } from "@/lib/constants";
 import { formatMoney } from "@/lib/money";
+
+/** One-click carry-over of last month's recurring utilities & extra charges. */
+export function CopyPreviousBillsButton({ month, previousLabel }) {
+  const { state, formAction, pending, formRef } = useActionForm(copyPreviousBillsAction, {
+    successToast: true,
+  });
+
+  return (
+    <form ref={formRef} action={formAction}>
+      <input type="hidden" name="month" value={month} />
+      <SubmitButton pending={pending} variant="outline" size="sm">
+        <Copy className="size-3.5" aria-hidden />
+        Copy from {previousLabel}
+      </SubmitButton>
+      {state?.error ? (
+        <span role="alert" className="sr-only">
+          {state.error}
+        </span>
+      ) : null}
+    </form>
+  );
+}
 
 /**
  * The five fixed utility heads for one month.

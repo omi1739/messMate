@@ -29,7 +29,7 @@ import {
   MEMBER_STATUS_TONE,
 } from "@/lib/constants";
 import { formatMoney } from "@/lib/money";
-import { formatDateLong } from "@/lib/date";
+import { formatDateLong, toDateInputValue } from "@/lib/date";
 
 /** Add / edit / status-cycle / delete, all re-scoped to the mess server-side. */
 export function MembersManager({ members, currency, defaultJoiningDate }) {
@@ -222,7 +222,7 @@ function MemberDialog({ member, currency, defaultJoiningDate, onClose }) {
                     id={id}
                     name="joiningDate"
                     type="date"
-                    defaultValue={member ? toDateInput(member.joiningDate) : defaultJoiningDate}
+                    defaultValue={member ? toDateInputValue(new Date(member.joiningDate)) : defaultJoiningDate}
                     invalid={invalid}
                     aria-describedby={describedBy}
                     required
@@ -305,8 +305,4 @@ function MemberDialog({ member, currency, defaultJoiningDate, onClose }) {
       </form>
     </Dialog>
   );
-}
-
-function toDateInput(date) {
-  return new Date(date).toISOString().slice(0, 10);
 }

@@ -43,12 +43,12 @@ export function DeleteConfirm({
       } else {
         toast({
           title: result?.error ?? "That did not work. Please try again.",
-          variant: "danger",
+          variant: "error",
         });
       }
     } catch {
       setOpen(false);
-      toast({ title: "Something went wrong. Please try again.", variant: "danger" });
+      toast({ title: "Something went wrong. Please try again.", variant: "error" });
     } finally {
       setPending(false);
     }

@@ -1,8 +1,9 @@
 import { getMealGrid } from "@/lib/data/meals";
 import { getSettlement } from "@/lib/data/settlement";
-import { getCurrency } from "@/lib/data/mess";
+import { getCurrency, getTimezone } from "@/lib/data/mess";
 import { currentMonthKey, isMonthKey, monthLabel, weekdayShort, formatDateLong } from "@/lib/date";
 import { formatMoney, formatNumber } from "@/lib/money";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
 import { MonthNav } from "../month-nav";
 import { MealGrid } from "./meal-grid";
@@ -12,8 +13,8 @@ import { MealViews } from "./meal-views";
 export const metadata = { title: "Meals" };
 
 export default async function MealsPage({ searchParams }) {
-  const params = await searchParams;
-  const month = isMonthKey(params?.month) ? params.month : currentMonthKey();
+  const [params, timezone] = await Promise.all([searchParams, getTimezone()]);
+  const month = isMonthKey(params?.month) ? params.month : currentMonthKey(timezone);
 
   const [grid, settlement, currency] = await Promise.all([
     getMealGrid(month),
@@ -60,7 +61,10 @@ export default async function MealsPage({ searchParams }) {
     <div className="space-y-5">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Meals</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-semibold tracking-tight">Meals</h1>
+            {grid.isLocked ? <Badge tone="warning">Locked</Badge> : null}
+          </div>
           <p className="mt-0.5 text-[13.5px] text-muted-foreground">
             {monthLabel(month, { short: false })} ·{" "}
             {settlement.totals.totalMeals > 0

@@ -71,7 +71,7 @@ export default auth((request, event) => {
   const { nextUrl } = request;
   const path = nextUrl.pathname;
   const user = request.auth?.user;
-  const isLoggedIn = Boolean(user);
+  const isLoggedIn = Boolean(user?.id);
   const isAdmin = Boolean(user?.isAdmin);
 
   // /admin/* is super-admin only. Checked by exact segment so that

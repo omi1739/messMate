@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { requireMessId } from "@/lib/dal";
+import { getTimezone } from "@/lib/data/mess";
 import { getSettlement, getSettlementTrend } from "@/lib/data/settlement";
 import { listRecentExpenses } from "@/lib/data/expenses";
 import { currentMonthKey, isMonthKey, todayUtcMidnight, toDateInputValue } from "@/lib/date";
@@ -13,16 +14,17 @@ import { round2 } from "@/lib/money";
  * zeroes.
  */
 export async function getDashboardStats(requestedMonth) {
-  const messId = await requireMessId();
-  const month = isMonthKey(requestedMonth) ? requestedMonth : currentMonthKey();
-  const todayKey = toDateInputValue(todayUtcMidnight());
+  const [messId, timezone] = await Promise.all([requireMessId(), getTimezone()]);
+  const month = isMonthKey(requestedMonth) ? requestedMonth : currentMonthKey(timezone);
+  const todayDate = todayUtcMidnight(timezone);
+  const todayKey = toDateInputValue(todayDate);
 
   const [settlement, trend, recentExpenses, todaysMeals, memberCount] = await Promise.all([
     getSettlement(month),
     getSettlementTrend(month),
     listRecentExpenses(5),
     db.meal.findMany({
-      where: { messId, date: todayUtcMidnight() },
+      where: { messId, date: todayDate },
       select: { memberId: true, breakfast: true, lunch: true, dinner: true },
     }),
     db.member.count({ where: { messId } }),

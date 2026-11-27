@@ -58,6 +58,8 @@ export function useActionForm(action, { successToast = true, onSuccess } = {}) {
 function collectValues(formData) {
   const values = {};
   for (const [name, raw] of formData) {
+    // Never store plaintext passwords in React component state.
+    if (/password/i.test(name)) continue;
     // A multi-select or repeated field arrives more than once; one value is
     // enough to restore, and the last one wins the way a browser would submit.
     values[name] = typeof raw === "string" ? raw : "";

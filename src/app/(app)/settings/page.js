@@ -1,14 +1,18 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/dal";
-import { getMessProfile } from "@/lib/data/mess";
+import { getMessProfile, getShareLink } from "@/lib/data/mess";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDate, relativeTime } from "@/lib/date";
-import { MessForm, PasswordForm, ProfileForm, SignOutButton } from "./settings-forms";
+import { MessForm, PasswordForm, ProfileForm, ShareLinkCard, SignOutButton } from "./settings-forms";
 
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
-  const [user, mess] = await Promise.all([getCurrentUser(), getMessProfile()]);
+  const [user, mess, shareLink] = await Promise.all([
+    getCurrentUser(),
+    getMessProfile(),
+    getShareLink(),
+  ]);
 
   if (!user) redirect("/login");
 
@@ -50,11 +54,23 @@ export default async function SettingsPage() {
           <CardHeader>
             <CardTitle>Password</CardTitle>
             <CardDescription>
-              You will stay signed in on this device until the change takes effect elsewhere.
+              Changing your password signs out all other devices immediately.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <PasswordForm />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Member share link</CardTitle>
+            <CardDescription>
+              Let roommates view this month&rsquo;s meal rate and settlement without creating accounts.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ShareLinkCard token={shareLink?.token ?? null} />
           </CardContent>
         </Card>
 

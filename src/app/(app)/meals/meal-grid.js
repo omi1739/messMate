@@ -7,6 +7,7 @@ import { useActionForm, SubmitButton, ActionMessage } from "@/components/ui/form
 import { Field, Input, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { useToast } from "@/components/ui/toast";
 import {
   Dialog,
   DialogBody,
@@ -214,6 +215,31 @@ export function MealGrid({ members, days, cells }) {
 
 function MealCellDialog({ member, dayKey, cell, onClose }) {
   const { state, formAction, pending, formRef } = useActionForm(setMealAction, { onSuccess: onClose });
+  const [clearing, setClearing] = useState(false);
+  const { toast } = useToast();
+
+  async function handleClear() {
+    setClearing(true);
+    try {
+      const formData = new FormData();
+      formData.set("date", dayKey);
+      formData.set("memberId", member.id);
+      formData.set("breakfast", "0");
+      formData.set("lunch", "0");
+      formData.set("dinner", "0");
+      const result = await setMealAction({ ok: false }, formData);
+      if (result?.ok) {
+        toast({ title: "Day cleared.", variant: "success" });
+        onClose();
+      } else {
+        toast({ title: result?.error ?? "Could not clear that day.", variant: "error" });
+      }
+    } catch {
+      toast({ title: "Could not clear that day.", variant: "error" });
+    } finally {
+      setClearing(false);
+    }
+  }
 
   return (
     <Dialog open onClose={onClose} label={`Meals for ${member.name}`}>
@@ -270,17 +296,9 @@ function MealCellDialog({ member, dayKey, cell, onClose }) {
           <Button
             type="button"
             variant="ghost"
-            onClick={() => {
-              const formData = new FormData();
-              formData.set("date", dayKey);
-              formData.set("memberId", member.id);
-              formData.set("breakfast", "0");
-              formData.set("lunch", "0");
-              formData.set("dinner", "0");
-              formAction(formData).then((result) => {
-                if (result?.ok) onClose();
-              });
-            }}
+            loading={clearing}
+            disabled={pending}
+            onClick={handleClear}
             className="mr-auto text-muted-foreground"
           >
             <Check className="size-4" aria-hidden />

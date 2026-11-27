@@ -3,8 +3,9 @@
 import { db } from "@/lib/db";
 import { guardAction, revalidateApp } from "@/lib/action-guard";
 import { fieldErrors, fail, formString, succeed } from "@/lib/action-state";
-import { memberSchema } from "@/lib/validators";
+import { isValidObjectId, memberSchema } from "@/lib/validators";
 import { parseDateInput } from "@/lib/date";
+import { snapshotMemberForPastMonths } from "@/lib/snapshots";
 
 function readMemberForm(formData) {
   return {
@@ -28,18 +29,23 @@ export async function createMemberAction(_prevState, formData) {
 
   const data = parsed.data;
 
-  await db.member.create({
-    data: {
-      messId,
-      name: data.name,
-      phone: data.phone,
-      joiningDate: parseDateInput(data.joiningDate),
-      status: data.status,
-      rent: data.rent,
-      notes: data.notes,
-      photoUrl: data.photoUrl,
-    },
-  });
+  try {
+    await db.member.create({
+      data: {
+        messId,
+        name: data.name,
+        phone: data.phone,
+        joiningDate: parseDateInput(data.joiningDate),
+        status: data.status,
+        rent: data.rent,
+        notes: data.notes,
+        photoUrl: data.photoUrl,
+      },
+    });
+  } catch (error) {
+    console.error("[members] create failed:", error);
+    return fail("Could not add that member right now. Please try again.");
+  }
 
   revalidateApp();
   return succeed(`${data.name} added to your mess.`);
@@ -49,29 +55,44 @@ export async function updateMemberAction(_prevState, formData) {
   const { messId } = await guardAction();
 
   const memberId = formString(formData, "memberId");
-  if (!memberId) return fail("Missing member.", { memberId: "Required" });
+  if (!isValidObjectId(memberId)) return fail("Missing or invalid member.", { memberId: "Invalid" });
 
   const parsed = memberSchema.safeParse(readMemberForm(formData));
   if (!parsed.success) {
     return fail("Please fix the highlighted fields.", fieldErrors(parsed.error));
   }
 
-  // Scoped by messId on purpose: `update({ where: { id } })` alone would let a
-  // crafted id edit a member belonging to a different mess.
-  const { count } = await db.member.updateMany({
-    where: { id: memberId, messId },
-    data: {
-      name: parsed.data.name,
-      phone: parsed.data.phone,
-      joiningDate: parseDateInput(parsed.data.joiningDate),
-      status: parsed.data.status,
-      rent: parsed.data.rent,
-      notes: parsed.data.notes,
-      photoUrl: parsed.data.photoUrl,
-    },
-  });
+  try {
+    const existing = await db.member.findFirst({
+      where: { id: memberId, messId },
+      select: { status: true, rent: true, joiningDate: true },
+    });
+    if (!existing) return fail("That member no longer exists.");
 
-  if (count === 0) return fail("That member no longer exists.");
+    if (existing.status !== parsed.data.status || existing.rent !== parsed.data.rent) {
+      await snapshotMemberForPastMonths(messId, memberId, existing);
+    }
+
+    // Scoped by messId on purpose: `update({ where: { id } })` alone would let a
+    // crafted id edit a member belonging to a different mess.
+    const { count } = await db.member.updateMany({
+      where: { id: memberId, messId },
+      data: {
+        name: parsed.data.name,
+        phone: parsed.data.phone,
+        joiningDate: parseDateInput(parsed.data.joiningDate),
+        status: parsed.data.status,
+        rent: parsed.data.rent,
+        notes: parsed.data.notes,
+        photoUrl: parsed.data.photoUrl,
+      },
+    });
+
+    if (count === 0) return fail("That member no longer exists.");
+  } catch (error) {
+    console.error("[members] update failed:", error);
+    return fail("Could not update that member right now. Please try again.");
+  }
 
   revalidateApp();
   return succeed(`${parsed.data.name} updated.`);
@@ -82,12 +103,27 @@ export async function setMemberStatusAction(_prevState, formData) {
 
   const memberId = formString(formData, "memberId");
   const status = formString(formData, "status");
-  if (!memberId || !["ACTIVE", "INACTIVE", "ARCHIVED"].includes(status)) {
+  if (!isValidObjectId(memberId) || !["ACTIVE", "INACTIVE", "ARCHIVED"].includes(status)) {
     return fail("That change is not valid.");
   }
 
-  const { count } = await db.member.updateMany({ where: { id: memberId, messId }, data: { status } });
-  if (count === 0) return fail("That member no longer exists.");
+  try {
+    const existing = await db.member.findFirst({
+      where: { id: memberId, messId },
+      select: { status: true, rent: true, joiningDate: true },
+    });
+    if (!existing) return fail("That member no longer exists.");
+
+    if (existing.status !== status) {
+      await snapshotMemberForPastMonths(messId, memberId, existing);
+    }
+
+    const { count } = await db.member.updateMany({ where: { id: memberId, messId }, data: { status } });
+    if (count === 0) return fail("That member no longer exists.");
+  } catch (error) {
+    console.error("[members] status update failed:", error);
+    return fail("Could not update member status right now. Please try again.");
+  }
 
   revalidateApp();
   // ARCHIVED is a distinct terminal state, not a flavour of inactive. The old
@@ -105,17 +141,25 @@ export async function deleteMemberAction(_prevState, formData) {
   const { messId } = await guardAction();
 
   const memberId = formString(formData, "memberId");
-  if (!memberId) return fail("Missing member.");
+  if (!isValidObjectId(memberId)) return fail("Missing or invalid member.");
 
-  // MongoDB has no foreign-key cascade, so the dependants go first — each
-  // delete is still scoped to this mess.
-  const [, , removed] = await Promise.all([
-    db.meal.deleteMany({ where: { messId, memberId } }),
-    db.payment.deleteMany({ where: { messId, memberId } }),
-    db.member.deleteMany({ where: { messId, id: memberId } }),
-  ]);
+  try {
+    // MongoDB has no foreign-key cascade, so the dependants go first — each
+    // delete is still scoped to this mess.
+    await Promise.all([
+      db.meal.deleteMany({ where: { messId, memberId } }),
+      db.paymentLog.deleteMany({ where: { messId, memberId } }),
+      db.payment.deleteMany({ where: { messId, memberId } }),
+      db.memberSnapshot.deleteMany({ where: { messId, memberId } }),
+      db.expense.updateMany({ where: { messId, paidByMemberId: memberId }, data: { paidByMemberId: null } }),
+    ]);
 
-  if (removed.count === 0) return fail("That member no longer exists.");
+    const removed = await db.member.deleteMany({ where: { messId, id: memberId } });
+    if (removed.count === 0) return fail("That member no longer exists.");
+  } catch (error) {
+    console.error("[members] delete failed:", error);
+    return fail("Could not delete that member right now. Please try again.");
+  }
 
   revalidateApp();
   return succeed("Member and their meal/payment records were removed.");

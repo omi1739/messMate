@@ -12,10 +12,14 @@
 export async function clearMessData(db, messId) {
   await Promise.all([
     db.meal.deleteMany({ where: { messId } }),
+    db.paymentLog.deleteMany({ where: { messId } }),
     db.payment.deleteMany({ where: { messId } }),
+    db.memberSnapshot.deleteMany({ where: { messId } }),
     db.expense.deleteMany({ where: { messId } }),
     db.customBill.deleteMany({ where: { messId } }),
     db.bill.deleteMany({ where: { messId } }),
+    db.monthLock.deleteMany({ where: { messId } }),
+    db.messShareLink.deleteMany({ where: { messId } }),
     db.member.deleteMany({ where: { messId } }),
   ]);
   await db.mess.deleteMany({ where: { id: messId } });

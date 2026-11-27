@@ -321,4 +321,30 @@ test("bazar spent with no meals logged is charged to nobody", () => {
   assert.equal(result.roundingAdjustment, 0, "this is not rounding drift");
 });
 
+test("out-of-pocket expenses credit the paying member and reduce fund spend", () => {
+  const result = computeSettlement({
+    month: "2026-09",
+    members: [
+      member("a", "Asha", "ACTIVE", 4000),
+      member("b", "Bablu", "ACTIVE", 4000),
+    ],
+    meals: [meal("a", "2026-09-01", 1, 1, 0), meal("b", "2026-09-01", 1, 1, 0)],
+    expenses: [
+      { id: "e1", category: "BAZAR", amount: 1000, date: "2026-09-01", paidByMemberId: "a" },
+      { id: "e2", category: "CLEANING", amount: 600, date: "2026-09-02" },
+    ],
+    payments: [{ memberId: "b", rentPaid: 4000, mealPaid: 500, utilityPaid: 300 }],
+  });
+
+  const asha = result.rows.find((r) => r.member.id === "a");
+  const bablu = result.rows.find((r) => r.member.id === "b");
+  assert.equal(asha.totalBill, 4800);
+  assert.equal(asha.outOfPocket, 1000);
+  assert.equal(asha.balance, 3800);
+  assert.equal(bablu.balance, 0);
+  assert.equal(result.totals.outOfPocketTotal, 1000);
+  assert.equal(result.totals.fundExpenses, 600);
+  assert.equal(result.totals.cashInHand, 4200);
+});
+
 console.log(`\n${passed} passed, ${process.exitCode ? "some failed" : "all green"}`);

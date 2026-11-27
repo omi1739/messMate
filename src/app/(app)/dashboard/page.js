@@ -11,7 +11,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { getDashboardStats } from "@/lib/data/dashboard";
-import { getCurrency } from "@/lib/data/mess";
+import { getCurrency, getTimezone } from "@/lib/data/mess";
 import { currentMonthKey, isMonthKey, monthLabel, formatDateLong } from "@/lib/date";
 import { formatMoney, formatMoneyCompact, formatNumber, round2 } from "@/lib/money";
 import { buttonClass } from "@/components/ui/button-classes";
@@ -24,8 +24,8 @@ import { cn } from "@/lib/utils";
 export const metadata = { title: "Dashboard" };
 
 export default async function DashboardPage({ searchParams }) {
-  const params = await searchParams;
-  const month = isMonthKey(params?.month) ? params.month : currentMonthKey();
+  const [params, timezone] = await Promise.all([searchParams, getTimezone()]);
+  const month = isMonthKey(params?.month) ? params.month : currentMonthKey(timezone);
 
   const [stats, currency] = await Promise.all([getDashboardStats(month), getCurrency()]);
   const { settlement, trend, recentExpenses, today, collectionRate, setup } = stats;

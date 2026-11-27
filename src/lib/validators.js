@@ -7,6 +7,8 @@ import {
   MEMBER_STATUSES,
   MEMBER_STATUS_LABELS,
   NON_SHARED_EQUALLY,
+  PAYMENT_METHODS,
+  TIMEZONES,
 } from "@/lib/constants";
 
 // Re-exported so server code has a single import for validation + labels.
@@ -65,6 +67,12 @@ const dateInput = z
 const monthKey = z
   .string({ error: "Pick a month" })
   .regex(MONTH_KEY_PATTERN, "Pick a valid month");
+
+const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
+
+export function isValidObjectId(value) {
+  return typeof value === "string" && OBJECT_ID_PATTERN.test(value);
+}
 
 const objectId = z
   .string({ error: "Required" })
@@ -125,9 +133,12 @@ export const changePasswordSchema = z
 // Settings
 // ---------------------------------------------------------------------------
 
+const TIMEZONE_VALUES = TIMEZONES.map((tz) => tz.value);
+
 export const messSettingsSchema = z.object({
   name: requiredText(2, 60, "Mess name"),
   currency: z.enum(CURRENCIES, { error: "Pick a currency" }),
+  timezone: z.enum(TIMEZONE_VALUES, { error: "Pick a timezone" }).optional(),
 });
 
 // ---------------------------------------------------------------------------
@@ -147,7 +158,12 @@ export const memberSchema = z.object({
   rent: money(1_000_000).default(0),
   notes: optionalText(280),
   photoUrl: z
-    .union([z.url({ error: "Enter a valid link" }), z.literal("")])
+    .union([
+      z
+        .url({ error: "Enter a valid link" })
+        .refine((v) => /^https?:\/\//i.test(v), "Link must start with http:// or https://"),
+      z.literal(""),
+    ])
     .optional()
     .default("")
     .transform((v) => v || null),
@@ -175,6 +191,12 @@ export const expenseSchema = z.object({
   description: requiredText(2, 120, "Description"),
   amount: positiveMoney(),
   notes: optionalText(280),
+  paidByMemberId: z
+    .string()
+    .trim()
+    .optional()
+    .default("")
+    .transform((v) => v || null),
 });
 
 // ---------------------------------------------------------------------------
@@ -207,6 +229,15 @@ export const paymentSchema = z.object({
   rentPaid: money().default(0),
   mealPaid: money().default(0),
   utilityPaid: money().default(0),
+});
+
+export const paymentInstallmentSchema = paymentSchema.extend({
+  method: z.enum(PAYMENT_METHODS, { error: "Pick a payment method" }).default("CASH"),
+  note: optionalText(160),
+});
+
+export const monthSchema = z.object({
+  month: monthKey,
 });
 
 // ---------------------------------------------------------------------------

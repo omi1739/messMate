@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { getSettlement } from "@/lib/data/settlement";
-import { getCurrency } from "@/lib/data/mess";
+import { getCurrency, getTimezone } from "@/lib/data/mess";
 import { listExpenses } from "@/lib/data/expenses";
+import { listMembers } from "@/lib/data/members";
 import {
   currentMonthKey,
   isMonthKey,
@@ -10,6 +11,7 @@ import {
   todayUtcMidnight,
 } from "@/lib/date";
 import { formatMoney } from "@/lib/money";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
 import { buttonClass } from "@/components/ui/button-classes";
 import { cn } from "@/lib/utils";
@@ -20,8 +22,8 @@ import { ExpensesManager } from "./expenses-manager";
 export const metadata = { title: "Expenses" };
 
 export default async function ExpensesPage({ searchParams }) {
-  const params = await searchParams;
-  const month = isMonthKey(params?.month) ? params.month : currentMonthKey();
+  const [params, timezone] = await Promise.all([searchParams, getTimezone()]);
+  const month = isMonthKey(params?.month) ? params.month : currentMonthKey(timezone);
 
   const category =
     typeof params?.category === "string" && EXPENSE_CATEGORIES.includes(params.category)
@@ -30,10 +32,11 @@ export default async function ExpensesPage({ searchParams }) {
   const query = typeof params?.q === "string" ? params.q.trim().slice(0, 60) : "";
 
   // One read for the page: the filtered list plus the whole-month totals.
-  const [{ expenses, summary }, settlement, currency] = await Promise.all([
+  const [{ expenses, summary, isLocked }, settlement, currency, members] = await Promise.all([
     listExpenses({ month, category, query }),
     getSettlement(month),
     getCurrency(),
+    listMembers(),
   ]);
 
   const activeMembers = settlement.totals.activeMembers;
@@ -42,14 +45,17 @@ export default async function ExpensesPage({ searchParams }) {
   // A new expense belongs to the month on screen. Defaulting to today meant
   // that adding to a past month filed the entry outside the list you were
   // looking at, and it simply vanished.
-  const today = toDateInputValue(todayUtcMidnight());
-  const defaultDate = month === currentMonthKey() ? today : `${month}-01`;
+  const today = toDateInputValue(todayUtcMidnight(timezone));
+  const defaultDate = month === currentMonthKey(timezone) ? today : `${month}-01`;
 
   return (
     <div className="space-y-5">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Expenses</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-semibold tracking-tight">Expenses</h1>
+            {isLocked ? <Badge tone="warning">Locked</Badge> : null}
+          </div>
           <p className="mt-0.5 text-[13.5px] text-muted-foreground">
             {monthLabel(month, { short: false })} ·{" "}
             {summary.hasFilter ? (
@@ -164,7 +170,9 @@ export default async function ExpensesPage({ searchParams }) {
             </nav>
 
             <ExpensesManager
+              key={month}
               expenses={expenses}
+              members={members.map((m) => ({ id: m.id, name: m.name, status: m.status }))}
               currency={currency}
               defaultDate={defaultDate}
               initialCategory={category}

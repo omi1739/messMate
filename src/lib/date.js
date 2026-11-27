@@ -29,14 +29,30 @@ export function monthKeyFromDate(date) {
   return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}`;
 }
 
-/** "Today" from the visitor's own clock, normalised to UTC midnight. */
-export function todayUtcMidnight() {
+/** "Today" from the mess's timezone (or local clock), normalised to UTC midnight. */
+export function todayUtcMidnight(timezone) {
   const now = new Date();
+  if (timezone) {
+    try {
+      const formatted = new Intl.DateTimeFormat("en-CA", {
+        timeZone: timezone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(now);
+      if (DATE_INPUT_PATTERN.test(formatted)) {
+        const [y, m, d] = formatted.split("-").map(Number);
+        return new Date(Date.UTC(y, m - 1, d));
+      }
+    } catch {
+      // Fall back to runtime clock if timezone string is invalid.
+    }
+  }
   return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
 }
 
-export function currentMonthKey() {
-  return monthKeyFromDate(todayUtcMidnight());
+export function currentMonthKey(timezone) {
+  return monthKeyFromDate(todayUtcMidnight(timezone));
 }
 
 /** Accepts "YYYY-MM-DD" or a Date; returns UTC midnight, or null if invalid. */

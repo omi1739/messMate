@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { db } from "@/lib/db";
 import { requireMessId } from "@/lib/dal";
+import { getTimezone } from "@/lib/data/mess";
 import {
   currentMonthKey,
   isMonthKey,
@@ -17,11 +18,11 @@ import {
  * rendered without any per-cell lookups.
  */
 export const getMealGrid = cache(async (requestedMonth) => {
-  const messId = await requireMessId();
-  const month = isMonthKey(requestedMonth) ? requestedMonth : currentMonthKey();
+  const [messId, timezone] = await Promise.all([requireMessId(), getTimezone()]);
+  const month = isMonthKey(requestedMonth) ? requestedMonth : currentMonthKey(timezone);
   const range = monthDateRange(month);
 
-  const [members, meals] = await Promise.all([
+  const [members, meals, monthLock] = await Promise.all([
     db.member.findMany({
       where: { messId },
       orderBy: [{ status: "asc" }, { name: "asc" }],
@@ -31,6 +32,7 @@ export const getMealGrid = cache(async (requestedMonth) => {
       where: { messId, date: { gte: range.gte, lt: range.lt } },
       select: { memberId: true, date: true, breakfast: true, lunch: true, dinner: true },
     }),
+    db.monthLock.findUnique({ where: { messId_month: { messId, month } }, select: { id: true } }),
   ]);
 
   const grid = new Map();
@@ -45,7 +47,7 @@ export const getMealGrid = cache(async (requestedMonth) => {
     grid.set(meal.memberId, existing);
   }
 
-  const today = todayUtcMidnight();
+  const today = todayUtcMidnight(timezone);
   const days = monthDates(month).map((date) => {
     const key = toDateInputValue(date);
     return {
@@ -57,5 +59,12 @@ export const getMealGrid = cache(async (requestedMonth) => {
     };
   });
 
-  return { month, members, days, grid, todayKey: toDateInputValue(today) };
+  return {
+    month,
+    members,
+    days,
+    grid,
+    todayKey: toDateInputValue(today),
+    isLocked: Boolean(monthLock),
+  };
 });

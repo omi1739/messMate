@@ -33,11 +33,15 @@ const orphans = [];
 
 for (const [model, label] of [
   ["member", "members"],
+  ["memberSnapshot", "member snapshots"],
   ["meal", "meals"],
   ["expense", "expenses"],
   ["bill", "bills"],
   ["customBill", "custom bills"],
   ["payment", "payments"],
+  ["paymentLog", "payment logs"],
+  ["monthLock", "month locks"],
+  ["messShareLink", "share links"],
 ]) {
   const rows = await db[model].findMany({ select: { messId: true } });
   const dangling = rows.filter((row) => !known.has(row.messId));

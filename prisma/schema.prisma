@@ -21,14 +21,15 @@ datasource db {
 // ---------------------------------------------------------------------------
 
 model User {
-  id           String    @id @default(auto()) @map("_id") @db.ObjectId
-  name         String
-  email        String    @unique
-  passwordHash String
-  suspended    Boolean   @default(false)
-  lastLoginAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id                String    @id @default(auto()) @map("_id") @db.ObjectId
+  name              String
+  email             String    @unique
+  passwordHash      String
+  suspended         Boolean   @default(false)
+  lastLoginAt       DateTime?
+  passwordChangedAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   // A user owns exactly one mess (1-1, enforced by Mess.ownerId @unique).
   mess Mess?
@@ -40,17 +41,22 @@ model Mess {
   id        String   @id @default(auto()) @map("_id") @db.ObjectId
   name      String
   currency  String   @default("BDT")
+  timezone  String?
   ownerId   String   @unique @db.ObjectId
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  owner       User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  members     Member[]
-  meals       Meal[]
-  expenses    Expense[]
-  bills       Bill[]
-  customBills CustomBill[]
-  payments    Payment[]
+  owner           User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  members         Member[]
+  memberSnapshots MemberSnapshot[]
+  meals           Meal[]
+  expenses        Expense[]
+  bills           Bill[]
+  customBills     CustomBill[]
+  payments        Payment[]
+  paymentLogs     PaymentLog[]
+  monthLocks      MonthLock[]
+  shareLink       MessShareLink?
 
   @@map("messes")
 }
@@ -76,13 +82,35 @@ model Member {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  mess     Mess      @relation(fields: [messId], references: [id], onDelete: Cascade)
-  meals    Meal[]
-  payments Payment[]
+  mess      Mess             @relation(fields: [messId], references: [id], onDelete: Cascade)
+  meals     Meal[]
+  payments  Payment[]
+  snapshots MemberSnapshot[]
 
   @@index([messId, status])
   @@index([messId, name])
   @@map("members")
+}
+
+/// Preserved status & seat rent for past months so editing/archiving a member
+/// today never rewrites settled historical reports.
+model MemberSnapshot {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  messId    String   @db.ObjectId
+  /// YYYY-MM
+  month     String
+  memberId  String   @db.ObjectId
+  status    String
+  rent      Float
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  mess   Mess   @relation(fields: [messId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([messId, month, memberId])
+  @@index([messId, month])
+  @@map("member_snapshots")
 }
 
 /// Per-day meal counts. Values are meal *counts* (supports halves, e.g. 0.5).
@@ -109,16 +137,18 @@ model Meal {
 /// Bazar and other shared spending. BAZAR drives the meal rate; every other
 /// category is split evenly across active members.
 model Expense {
-  id          String   @id @default(auto()) @map("_id") @db.ObjectId
-  messId      String   @db.ObjectId
-  date        DateTime
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  messId         String   @db.ObjectId
+  date           DateTime
   /// BAZAR | CLEANING | FURNITURE | MAINTENANCE | KITCHEN | GAS_CYLINDER | OTHER
-  category    String
-  description String
-  amount      Float
-  notes       String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  category       String
+  description    String
+  amount         Float
+  notes          String?
+  /// Optional member who paid out of pocket instead of the mess fund.
+  paidByMemberId String?  @db.ObjectId
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   mess Mess @relation(fields: [messId], references: [id], onDelete: Cascade)
 
@@ -184,6 +214,53 @@ model Payment {
   @@unique([messId, month, memberId])
   @@index([messId, month])
   @@map("payments")
+}
+
+/// Individual payment installment / receipt log for auditability.
+model PaymentLog {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  messId      String   @db.ObjectId
+  /// YYYY-MM
+  month       String
+  memberId    String   @db.ObjectId
+  rentPaid    Float    @default(0.0)
+  mealPaid    Float    @default(0.0)
+  utilityPaid Float    @default(0.0)
+  /// CASH | BKASH | NAGAD | BANK | OTHER
+  method      String   @default("CASH")
+  note        String?
+  createdAt   DateTime @default(now())
+
+  mess Mess @relation(fields: [messId], references: [id], onDelete: Cascade)
+
+  @@index([messId, month, memberId])
+  @@map("payment_logs")
+}
+
+/// Settled / finalized months that are frozen against accidental edits.
+model MonthLock {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  messId    String   @db.ObjectId
+  /// YYYY-MM
+  month     String
+  lockedAt  DateTime @default(now())
+
+  mess Mess @relation(fields: [messId], references: [id], onDelete: Cascade)
+
+  @@unique([messId, month])
+  @@map("month_locks")
+}
+
+/// Optional revocable read-only share link so mess members can view settlements.
+model MessShareLink {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  messId    String   @unique @db.ObjectId
+  token     String   @unique
+  createdAt DateTime @default(now())
+
+  mess Mess @relation(fields: [messId], references: [id], onDelete: Cascade)
+
+  @@map("mess_share_links")
 }
 
 // ---------------------------------------------------------------------------

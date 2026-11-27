@@ -80,7 +80,7 @@ const SHOTS = [
     width: 1440,
     height: 900,
     name: "Create your mess",
-    note: "Name the mess, pick a currency, get a shareable join link. No card, no trial timer.",
+    note: "Create an owner account and name your mess. No card, no trial timer.",
     featured: true,
   },
   {
@@ -89,7 +89,7 @@ const SHOTS = [
     width: 1440,
     height: 900,
     name: "Sign in",
-    note: "The same page for the owner and for everyone else in the mess.",
+    note: "One account runs your mess — your members never need to sign in.",
   },
   {
     group: "Before there is anything to show",
@@ -106,7 +106,7 @@ const SHOTS = [
     width: 1440,
     height: 900,
     name: "An empty roster",
-    note: "Add people, or send the join link and let them add themselves.",
+    note: "Add the people you cook for with their phone numbers and seat rent.",
   },
   {
     group: "Before there is anything to show",

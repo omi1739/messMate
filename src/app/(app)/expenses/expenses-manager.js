@@ -24,11 +24,20 @@ import {
 } from "@/components/ui/dialog";
 import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABELS, NON_SHARED_EQUALLY } from "@/lib/constants";
 import { formatMoney } from "@/lib/money";
-import { currentMonthKey, formatDateLong } from "@/lib/date";
+import { currentMonthKey, formatDateLong, toDateInputValue } from "@/lib/date";
 
-export function ExpensesManager({ expenses, currency, defaultDate, initialCategory, query, month }) {
+export function ExpensesManager({
+  expenses,
+  members = [],
+  currency,
+  defaultDate,
+  initialCategory,
+  query,
+  month,
+}) {
   const [editing, setEditing] = useState(null); // expense | null
   const defaultCategory = initialCategory === "ALL" ? "BAZAR" : initialCategory;
+  const memberNameById = new Map(members.map((m) => [m.id, m.name]));
 
   // Dropping the search must not also drop the month and the category the user
   // had narrowed to, so the link is rebuilt from what is on screen.
@@ -40,7 +49,12 @@ export function ExpensesManager({ expenses, currency, defaultDate, initialCatego
 
   return (
     <>
-      <QuickAddExpense currency={currency} defaultDate={defaultDate} defaultCategory={defaultCategory} />
+      <QuickAddExpense
+        currency={currency}
+        defaultDate={defaultDate}
+        defaultCategory={defaultCategory}
+        members={members}
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <form method="get" className="relative">
@@ -76,6 +90,7 @@ export function ExpensesManager({ expenses, currency, defaultDate, initialCatego
       {editing !== null ? (
         <ExpenseDialog
           expense={editing}
+          members={members}
           currency={currency}
           defaultCategory={defaultCategory}
           onClose={() => setEditing(null)}
@@ -100,6 +115,9 @@ export function ExpensesManager({ expenses, currency, defaultDate, initialCatego
                 <p className="truncate text-[14px] font-medium">{expense.description}</p>
                 <p className="truncate text-[12px] text-muted-foreground">
                   {formatDateLong(expense.date)}
+                  {expense.paidByMemberId && memberNameById.get(expense.paidByMemberId)
+                    ? ` · paid by ${memberNameById.get(expense.paidByMemberId)}`
+                    : ""}
                   {expense.notes ? ` · ${expense.notes}` : ""}
                 </p>
               </div>
@@ -160,7 +178,7 @@ export function ExpensesManager({ expenses, currency, defaultDate, initialCatego
  * Notes are deliberately not here: they are rare, and the edit dialog already
  * has room for them.
  */
-function QuickAddExpense({ currency, defaultDate, defaultCategory }) {
+function QuickAddExpense({ currency, defaultDate, defaultCategory, members = [] }) {
   const descriptionRef = useRef(null);
   const { state, formAction, pending, formRef } = useActionForm(createExpenseAction, {
     onSuccess: () => {
@@ -168,6 +186,8 @@ function QuickAddExpense({ currency, defaultDate, defaultCategory }) {
       descriptionRef.current?.focus();
     },
   });
+
+  const activeMembers = members.filter((m) => m.status !== "ARCHIVED");
 
   return (
     <form
@@ -243,6 +263,26 @@ function QuickAddExpense({ currency, defaultDate, defaultCategory }) {
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        {activeMembers.length > 0 ? (
+          <div className="flex items-center gap-2">
+            <label htmlFor="quick-paidBy" className="text-[12px] font-medium text-muted-foreground">
+              Paid from
+            </label>
+            <Select
+              id="quick-paidBy"
+              name="paidByMemberId"
+              defaultValue={state.values?.paidByMemberId ?? ""}
+              className="h-8 w-auto min-w-[9.5rem] text-[12.5px]"
+            >
+              <option value="">Mess fund</option>
+              {activeMembers.map((member) => (
+                <option key={member.id} value={member.id}>
+                  {member.name} (out of pocket)
+                </option>
+              ))}
+            </Select>
+          </div>
+        ) : null}
         <ActionMessage state={state} className="min-w-0 flex-1" />
         <SubmitButton pending={pending} className="shrink-0">
           <Plus className="size-4" aria-hidden />
@@ -254,7 +294,7 @@ function QuickAddExpense({ currency, defaultDate, defaultCategory }) {
 }
 
 /** Editing keeps the dialog: it is a deliberate, less frequent action. */
-function ExpenseDialog({ expense, currency, defaultCategory, onClose }) {
+function ExpenseDialog({ expense, members = [], currency, defaultCategory, onClose }) {
   const { state, formAction, pending, formRef } = useActionForm(updateExpenseAction, { onSuccess: onClose });
 
   return (
@@ -310,7 +350,7 @@ function ExpenseDialog({ expense, currency, defaultCategory, onClose }) {
                     id={id}
                     name="date"
                     type="date"
-                    defaultValue={state.values?.date ?? toDateInput(expense.date)}
+                    defaultValue={state.values?.date ?? toDateInputValue(new Date(expense.date))}
                     aria-describedby={describedBy}
                     invalid={invalid}
                     required
@@ -347,6 +387,30 @@ function ExpenseDialog({ expense, currency, defaultCategory, onClose }) {
               )}
             </Field>
 
+            <Field
+              label="Paid from"
+              htmlFor="paidByMemberId"
+              error={state.errors?.paidByMemberId}
+              hint="If a member paid out of pocket, their monthly balance is credited automatically."
+            >
+              {({ id, invalid, describedBy }) => (
+                <Select
+                  id={id}
+                  name="paidByMemberId"
+                  defaultValue={state.values?.paidByMemberId ?? expense.paidByMemberId ?? ""}
+                  aria-describedby={describedBy}
+                  invalid={invalid}
+                >
+                  <option value="">Mess fund</option>
+                  {members.map((member) => (
+                    <option key={member.id} value={member.id}>
+                      {member.name} (out of pocket)
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+
             <Field label="Notes" htmlFor="notes" error={state.errors?.notes}>
               {({ id, invalid, describedBy }) => (
                 <Textarea
@@ -373,8 +437,4 @@ function ExpenseDialog({ expense, currency, defaultCategory, onClose }) {
       </form>
     </Dialog>
   );
-}
-
-function toDateInput(date) {
-  return new Date(date).toISOString().slice(0, 10);
 }

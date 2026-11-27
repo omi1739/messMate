@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { assertSameOrigin, requireSuperAdmin } from "@/lib/dal";
 import { fail, formString, succeed } from "@/lib/action-state";
 import { clearMessData } from "@/lib/cascade";
+import { isValidObjectId } from "@/lib/validators";
 
 /**
  * Super-admin mutations.
@@ -19,7 +20,7 @@ export async function setUserSuspendedAction(_prevState, formData) {
   await requireSuperAdmin();
 
   const userId = formString(formData, "userId");
-  if (!userId) return fail("Missing user.");
+  if (!isValidObjectId(userId)) return fail("Missing or invalid user.");
 
   // Parsed strictly. Anything that was not literally "true" used to mean
   // "reinstate", so a checkbox (`"on"`), a `"1"`, or a missing field silently
@@ -28,8 +29,13 @@ export async function setUserSuspendedAction(_prevState, formData) {
   if (raw !== "true" && raw !== "false") return fail("That account state is not valid.");
   const suspended = raw === "true";
 
-  const { count } = await db.user.updateMany({ where: { id: userId }, data: { suspended } });
-  if (count === 0) return fail("That account no longer exists.");
+  try {
+    const { count } = await db.user.updateMany({ where: { id: userId }, data: { suspended } });
+    if (count === 0) return fail("That account no longer exists.");
+  } catch (error) {
+    console.error(`[admin] failed to update suspension for ${userId}:`, error);
+    return fail("Could not update that account right now.");
+  }
 
   // No session bookkeeping is needed to cut access off: `getCurrentUser` re-reads
   // the account on every guarded request and treats a suspended row as no
@@ -43,7 +49,7 @@ export async function deleteUserAction(_prevState, formData) {
   const admin = await requireSuperAdmin();
 
   const userId = formString(formData, "userId");
-  if (!userId) return fail("Missing user.");
+  if (!isValidObjectId(userId)) return fail("Missing or invalid user.");
 
   const target = await db.user.findUnique({
     where: { id: userId },

@@ -3,8 +3,9 @@
 import { db } from "@/lib/db";
 import { guardAction, revalidateApp } from "@/lib/action-guard";
 import { fail, fieldErrors, formString, succeed } from "@/lib/action-state";
-import { mealEntrySchema } from "@/lib/validators";
-import { parseDateInput } from "@/lib/date";
+import { isValidObjectId, mealEntrySchema } from "@/lib/validators";
+import { monthKeyFromDate, parseDateInput } from "@/lib/date";
+import { isMonthLocked } from "@/lib/month-lock";
 
 export async function setMealAction(_prevState, formData) {
   const { messId } = await guardAction();
@@ -22,19 +23,30 @@ export async function setMealAction(_prevState, formData) {
   }
 
   const { date, memberId, breakfast, lunch, dinner } = parsed.data;
+  if (!isValidObjectId(memberId)) return fail("That member is not in your mess.");
 
-  // Confirm the member is inside this mess before writing against their id.
-  const member = await db.member.findFirst({
-    where: { id: memberId, messId },
-    select: { id: true },
-  });
-  if (!member) return fail("That member is not in your mess.");
+  const day = parseDateInput(date);
+  if (await isMonthLocked(messId, monthKeyFromDate(day))) {
+    return fail("This month is locked. Unlock it on the Reports page to edit meals.");
+  }
 
-  await db.meal.upsert({
-    where: { messId_date_memberId: { messId, date: parseDateInput(date), memberId } },
-    update: { breakfast, lunch, dinner },
-    create: { messId, memberId, date: parseDateInput(date), breakfast, lunch, dinner },
-  });
+  try {
+    // Confirm the member is inside this mess before writing against their id.
+    const member = await db.member.findFirst({
+      where: { id: memberId, messId },
+      select: { id: true },
+    });
+    if (!member) return fail("That member is not in your mess.");
+
+    await db.meal.upsert({
+      where: { messId_date_memberId: { messId, date: day, memberId } },
+      update: { breakfast, lunch, dinner },
+      create: { messId, memberId, date: day, breakfast, lunch, dinner },
+    });
+  } catch (error) {
+    console.error("[meals] setMeal failed:", error);
+    return fail("Could not save that meal right now. Please try again.");
+  }
 
   revalidateApp();
   return succeed("Meals saved.");
@@ -70,6 +82,9 @@ export async function fillDayForAllAction(_prevState, formData) {
   if (members.length === 0) return fail("Add some active members first.");
 
   const day = parseDateInput(date);
+  if (await isMonthLocked(messId, monthKeyFromDate(day))) {
+    return fail("This month is locked. Unlock it on the Reports page to edit meals.");
+  }
 
   // N concurrent upserts on one unique key. `Promise.all` rejects on the first
   // failure while the rest keep running, so the count of what actually landed is
@@ -115,6 +130,9 @@ export async function fillMissingMealsAction(_prevState, formData) {
   const date = formString(formData, "date");
   const day = parseDateInput(date);
   if (day === null) return fail("Pick a valid date.");
+  if (await isMonthLocked(messId, monthKeyFromDate(day))) {
+    return fail("This month is locked. Unlock it on the Reports page to edit meals.");
+  }
 
   const members = await db.member.findMany({
     where: { messId, status: "ACTIVE" },
@@ -166,4 +184,80 @@ export async function fillMissingMealsAction(_prevState, formData) {
   return succeed(
     `Filled ${targets.length} of ${members.length} ${members.length === 1 ? "member" : "members"} with all three meals.`,
   );
+}
+
+/**
+ * Copies the previous day's meal counts onto `date` for active members who have
+ * no meals logged on `date` yet. Preserves anyone already edited today.
+ */
+export async function copyPreviousDayMealsAction(_prevState, formData) {
+  const { messId } = await guardAction();
+
+  const day = parseDateInput(formString(formData, "date"));
+  if (day === null) return fail("Pick a valid date.");
+  if (await isMonthLocked(messId, monthKeyFromDate(day))) {
+    return fail("This month is locked. Unlock it on the Reports page to edit meals.");
+  }
+
+  const prevDay = new Date(day.getTime() - 24 * 60 * 60 * 1000);
+
+  const [members, prevMeals, existing] = await Promise.all([
+    db.member.findMany({
+      where: { messId, status: "ACTIVE" },
+      select: { id: true },
+    }),
+    db.meal.findMany({
+      where: { messId, date: prevDay },
+      select: { memberId: true, breakfast: true, lunch: true, dinner: true },
+    }),
+    db.meal.findMany({
+      where: { messId, date: day },
+      select: { memberId: true, breakfast: true, lunch: true, dinner: true },
+    }),
+  ]);
+
+  if (members.length === 0) return fail("Add some active members first.");
+  if (prevMeals.length === 0) return fail("Nothing was logged yesterday to copy.");
+
+  const prevByMember = new Map(prevMeals.map((m) => [m.memberId, m]));
+  const untouched = new Set(
+    existing
+      .filter((meal) => !meal.breakfast && !meal.lunch && !meal.dinner)
+      .map((meal) => meal.memberId),
+  );
+  const targets = members.filter((member) => {
+    const prev = prevByMember.get(member.id);
+    if (!prev || (!prev.breakfast && !prev.lunch && !prev.dinner)) return false;
+    return !existing.some((meal) => meal.memberId === member.id) || untouched.has(member.id);
+  });
+
+  if (targets.length === 0) {
+    return succeed("Everyone with yesterday's meals already has entries today.");
+  }
+
+  const outcomes = await Promise.allSettled(
+    targets.map((member) => {
+      const prev = prevByMember.get(member.id);
+      return db.meal.upsert({
+        where: { messId_date_memberId: { messId, date: day, memberId: member.id } },
+        update: { breakfast: prev.breakfast, lunch: prev.lunch, dinner: prev.dinner },
+        create: {
+          messId,
+          memberId: member.id,
+          date: day,
+          breakfast: prev.breakfast,
+          lunch: prev.lunch,
+          dinner: prev.dinner,
+        },
+      });
+    }),
+  );
+
+  const failed = outcomes.filter((outcome) => outcome.status === "rejected");
+  revalidateApp();
+  if (failed.length > 0) {
+    return fail(`Copied ${targets.length - failed.length} of ${targets.length}. Please try again.`);
+  }
+
+  return succeed(`Copied yesterday's meals for ${targets.length} ${targets.length === 1 ? "member" : "members"}.`);
 }

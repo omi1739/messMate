@@ -1,8 +1,12 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Minus, Users } from "lucide-react";
-import { setMealAction, fillMissingMealsAction } from "@/app/actions/meals";
+import { Check, ChevronLeft, ChevronRight, Copy, Minus, Users } from "lucide-react";
+import {
+  setMealAction,
+  fillMissingMealsAction,
+  copyPreviousDayMealsAction,
+} from "@/app/actions/meals";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useToast } from "@/components/ui/toast";
@@ -65,6 +69,7 @@ export function QuickMealLog({ members, days, cells, todayKey }) {
   const [draft, setDraft] = useState({});
   const [saving, setSaving] = useState(() => new Set());
   const [filling, setFilling] = useState(false);
+  const [copying, setCopying] = useState(false);
   const chains = useRef(new Map());
 
   /*
@@ -105,6 +110,17 @@ export function QuickMealLog({ members, days, cells, todayKey }) {
 
   const shown = draft[dayKey] ?? dayDraft;
 
+  // Exclude archived members unless they already have meals logged on this day.
+  const visibleMembers = useMemo(
+    () =>
+      members.filter((member) => {
+        if (member.status !== "ARCHIVED") return true;
+        const row = shown[member.id];
+        return (row?.b ?? 0) + (row?.l ?? 0) + (row?.d ?? 0) > 0;
+      }),
+    [members, shown],
+  );
+
   function rowFor(memberId) {
     const existing = cache.current.rows[memberId];
     if (existing) return existing;
@@ -122,7 +138,7 @@ export function QuickMealLog({ members, days, cells, todayKey }) {
   }
 
   const dayTotalFor = (mealKey) =>
-    members.reduce((sum, member) => sum + (shown[member.id]?.[mealKey] ?? 0), 0);
+    visibleMembers.reduce((sum, member) => sum + (shown[member.id]?.[mealKey] ?? 0), 0);
 
   /**
    * Writes for one member are chained so two quick taps cannot land out of
@@ -179,6 +195,31 @@ export function QuickMealLog({ members, days, cells, todayKey }) {
     }
   }
 
+  async function copyYesterday() {
+    setCopying(true);
+    try {
+      const formData = new FormData();
+      formData.set("date", dayKey);
+      const result = await copyPreviousDayMealsAction({ ok: false }, formData);
+      toast({
+        title: result?.ok
+          ? (result.message ?? "Copied yesterday's meals.")
+          : (result?.error ?? "Could not copy yesterday's meals."),
+        variant: result?.ok ? "success" : "error",
+      });
+      if (result?.ok) {
+        cache.current = { rows: {} };
+        setDraft((current) => {
+          const copy = { ...current };
+          delete copy[dayKey];
+          return copy;
+        });
+      }
+    } finally {
+      setCopying(false);
+    }
+  }
+
   function clearMember(memberId) {
     const next = { b: 0, l: 0, d: 0 };
     cache.current = { rows: { ...cache.current.rows, [memberId]: next } };
@@ -187,17 +228,21 @@ export function QuickMealLog({ members, days, cells, todayKey }) {
     enqueue(memberId, next);
   }
 
-  if (members.length === 0) {
+  if (visibleMembers.length === 0) {
     return (
       <EmptyState
         icon={Users}
-        title="No members to log meals for"
-        description="Add your members first, then come back and mark who ate what each day."
+        title={members.length === 0 ? "No members to log meals for" : "No active or inactive members"}
+        description={
+          members.length === 0
+            ? "Add your members first, then come back and mark who ate what each day."
+            : "All current members are archived. Reactivate a member or add a new one to log meals."
+        }
       />
     );
   }
 
-  const dayTotal = members.reduce(
+  const dayTotal = visibleMembers.reduce(
     (sum, member) => {
       const row = shown[member.id];
       return sum + (row?.b ?? 0) + (row?.l ?? 0) + (row?.d ?? 0);
@@ -236,12 +281,16 @@ export function QuickMealLog({ members, days, cells, todayKey }) {
           </Button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {todayIsInView && dayKey !== todayKey ? (
             <Button variant="ghost" size="sm" onClick={() => setDayKey(todayKey)}>
               Jump to today
             </Button>
           ) : null}
+          <Button variant="outline" size="sm" onClick={copyYesterday} loading={copying}>
+            <Copy className="size-3.5" aria-hidden />
+            Copy yesterday
+          </Button>
           <Button onClick={fillEveryone} loading={filling}>
             <Check className="size-4" aria-hidden />
             Everyone ate
@@ -268,7 +317,7 @@ export function QuickMealLog({ members, days, cells, todayKey }) {
             </tr>
           </thead>
           <tbody>
-            {members.map((member) => {
+            {visibleMembers.map((member) => {
               const row = shown[member.id] ?? { b: 0, l: 0, d: 0 };
               const sum = row.b + row.l + row.d;
               const busy = saving.has(member.id);

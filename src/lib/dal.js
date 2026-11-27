@@ -51,11 +51,21 @@ export const getCurrentUser = cache(async () => {
       name: true,
       email: true,
       suspended: true,
+      passwordChangedAt: true,
       mess: { select: { id: true, name: true } },
     },
   });
 
   if (!account || account.suspended) return null;
+
+  // Sessions minted before a password change are invalidated immediately.
+  if (
+    account.passwordChangedAt &&
+    typeof sessionUser.issuedAt === "number" &&
+    sessionUser.issuedAt < account.passwordChangedAt.getTime()
+  ) {
+    return null;
+  }
 
   return {
     id: account.id,
@@ -116,15 +126,22 @@ export async function requireMessId() {
 export async function assertSameOrigin() {
   const requestHeaders = await headers();
 
-  // Behind a reverse proxy the browser used the public host, while the Node
-  // process may have received the proxy's own. Comparing against `host` alone
-  // rejected every action in the app on a default nginx config, and no
-  // configuration could fix it.
+  // Only honour `x-forwarded-host` when explicitly running behind a trusted
+  // proxy (`AUTH_TRUST_HOST=true`); otherwise an attacker can spoof it directly.
+  const trustProxy = process.env.AUTH_TRUST_HOST === "true";
   const expectedHost = (
-    requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? ""
+    (trustProxy ? requestHeaders.get("x-forwarded-host") : null) ??
+    requestHeaders.get("host") ??
+    ""
   )
     .split(",")[0]
     .trim();
+
+  // Reject cross-site browser fetches outright even if Origin/Referer are stripped.
+  const fetchSite = requestHeaders.get("sec-fetch-site");
+  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+    throw new Error("Cross-origin form submission rejected");
+  }
 
   // `Origin` is sent on every browser form POST. `Referer` is the fallback for
   // the clients that omit it, and is stripped more often, so it is only used
@@ -132,10 +149,11 @@ export async function assertSameOrigin() {
   const source = requestHeaders.get("origin") ?? requestHeaders.get("referer");
 
   if (!source) {
-    // No browser was involved. CSRF needs a victim's browser to attach the
-    // session cookie, and the session cookie is `SameSite=Lax` besides, so a
-    // request with neither header is a direct client (curl, the test scripts)
-    // that presented its own cookie on purpose — there is nothing to forge.
+    // Browser requests that carry `sec-fetch-mode` without `Origin`/`Referer`
+    // are unexpected; non-browser clients (curl/test scripts) send neither.
+    if (requestHeaders.get("sec-fetch-mode")) {
+      throw new Error("Cross-origin form submission rejected");
+    }
     return;
   }
 

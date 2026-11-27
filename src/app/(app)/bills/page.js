@@ -1,19 +1,19 @@
 import { currentMonthKey, isMonthKey, monthLabel, shiftMonth, monthLabelWithYear } from "@/lib/date";
 import { getBills } from "@/lib/data/bills";
 import { getSettlement } from "@/lib/data/settlement";
-import { getCurrency } from "@/lib/data/mess";
-import { formatMoney, round2 } from "@/lib/money";
+import { getCurrency, getTimezone } from "@/lib/data/mess";
+import { formatMoney, formatNumber, round2 } from "@/lib/money";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, StatCard } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { MonthNav } from "../month-nav";
-import { CustomBills, UtilityBillForm } from "./bill-forms";
+import { CopyPreviousBillsButton, CustomBills, UtilityBillForm } from "./bill-forms";
 
 export const metadata = { title: "Bills" };
 
 export default async function BillsPage({ searchParams }) {
-  const params = await searchParams;
-  const month = isMonthKey(params?.month) ? params.month : currentMonthKey();
+  const [params, timezone] = await Promise.all([searchParams, getTimezone()]);
+  const month = isMonthKey(params?.month) ? params.month : currentMonthKey(timezone);
 
   const [bills, settlement, currency] = await Promise.all([
     getBills(month),
@@ -29,13 +29,21 @@ export default async function BillsPage({ searchParams }) {
     <div className="space-y-5">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Bills</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-semibold tracking-tight">Bills</h1>
+            {bills.isLocked ? <Badge tone="warning">Locked</Badge> : null}
+          </div>
           <p className="mt-0.5 text-[13.5px] text-muted-foreground">
             {monthLabel(month, { short: false })} · fixed charges, split evenly between active
             members
           </p>
         </div>
-        <MonthNav month={month} basePath="/bills" />
+        <div className="flex flex-wrap items-center gap-2">
+          {bills.hasPreviousData && !bills.isLocked ? (
+            <CopyPreviousBillsButton month={month} previousLabel={monthLabelWithYear(previousMonth)} />
+          ) : null}
+          <MonthNav month={month} basePath="/bills" />
+        </div>
       </header>
 
       <section aria-label="Bill summary" className="grid gap-3 sm:grid-cols-3">
@@ -62,6 +70,7 @@ export default async function BillsPage({ searchParams }) {
         </CardHeader>
         <CardContent>
           <UtilityBillForm
+            key={month}
             month={month}
             bill={bills.bill}
             hasBill={bills.hasBill}
@@ -79,7 +88,7 @@ export default async function BillsPage({ searchParams }) {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <CustomBills month={month} customBills={bills.customBills} currency={currency} />
+          <CustomBills key={month} month={month} customBills={bills.customBills} currency={currency} />
         </CardContent>
       </Card>
 
@@ -110,11 +119,8 @@ export default async function BillsPage({ searchParams }) {
             {bills.previousTotal > 0 ? (
               <Badge tone={bills.delta > 0 ? "warning" : "success"} className="mt-3">
                 {bills.delta > 0 ? "up" : "down"}{" "}
-                {formatMoney(Math.abs(round2((bills.delta / bills.previousTotal) * 100)), {
-                  currency,
-                  withSymbol: false,
-                })}
-                % vs last month
+                {formatNumber(Math.abs(round2((bills.delta / bills.previousTotal) * 100)), 1)}% vs
+                last month
               </Badge>
             ) : (
               <p className="mt-3 text-[12.5px] text-muted-foreground">

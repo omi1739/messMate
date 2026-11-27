@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { db } from "@/lib/db";
 
 /**
@@ -102,9 +102,11 @@ function daysAgoKey(days, from = new Date()) {
  * AUTH_SECRET rather than stored anywhere. Stability within the day is what
  * makes the de-duplication work; rotating it is what stops cross-day tracking.
  */
+const EPHEMERAL_FALLBACK_SECRET = randomBytes(32).toString("hex");
+
 function saltForDay(day) {
   return createHash("sha256")
-    .update(`${process.env.AUTH_SECRET ?? "no-secret-configured"}|${day}`)
+    .update(`${process.env.AUTH_SECRET || EPHEMERAL_FALLBACK_SECRET}|${day}`)
     .digest("hex");
 }
 
@@ -115,6 +117,9 @@ function saltForDay(day) {
  */
 function normalisePath(pathname) {
   const segments = pathname.split("/").filter(Boolean);
+  if ((segments[0] === "m" || segments[0] === "join") && segments[1]) {
+    return `/${segments[0]}/:id`;
+  }
   const shape = segments.map((segment) => {
     const decoded = safeDecode(segment);
     if (decoded.length > 24) return ":id";
